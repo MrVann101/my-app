@@ -41,6 +41,9 @@ function buildCsp(): string {
 }
 
 const nextConfig: NextConfig = {
+  outputFileTracingIncludes: {
+    "/api/food/search": ["./data/usda-foods.json.gz"],
+  },
   images: {
     remotePatterns: supabaseHost
       ? [

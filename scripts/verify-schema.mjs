@@ -29,6 +29,7 @@ const migrationNames = [
   "0023_weekly_plan_grocery_state.sql",
   "0024_feedback_and_admin.sql",
   "0025_security_hardening.sql",
+  "0026_usda_foods.sql",
 ];
 const sql = (await Promise.all(migrationNames.map((name) => readFile(join(root, name), "utf8")))).join("\n");
 
@@ -51,6 +52,7 @@ const tables = {
   weekly_plan_meals: ["id", "weekly_plan_id", "day_of_week", "day_name", "slot_index", "meal_slot", "title", "description", "servings", "calories_per_serving", "protein_g_per_serving", "carbs_g_per_serving", "fat_g_per_serving", "total_calories", "total_protein_g", "total_carbs_g", "total_fat_g", "created_at", "updated_at"],
   app_feedback: ["id", "user_id", "username_snapshot", "overall_rating", "focus_area", "logging_ease", "most_wanted", "message", "status", "admin_note", "reviewed_at", "created_at", "updated_at"],
   app_rate_limits: ["rate_key", "window_start", "request_count", "expires_at"],
+  usda_foods: ["fdc_id", "food_name", "data_type", "default_weight_g", "calories_per_g", "protein_per_g", "carbs_per_g", "fat_per_g", "fiber_per_g", "sodium_per_g", "sugar_per_g", "dataset_release", "search_vector", "updated_at"],
 };
 
 for (const [table, columns] of Object.entries(tables)) {
@@ -76,6 +78,7 @@ for (const policy of [
   "Weekly plan meals are private to their plan owner",
   "App feedback is readable by its author",
   "App feedback is insertable by its author",
+  "USDA reference foods are readable by authenticated users",
 ]) {
   if (!sql.includes(policy)) throw new Error(`Missing RLS policy: ${policy}`);
 }
@@ -84,7 +87,7 @@ for (const trigger of ["food_logs_compute_totals", "meal_plan_items_compute_tota
   if (!sql.includes(trigger)) throw new Error(`Missing integrity trigger: ${trigger}`);
 }
 
-for (const functionName of ["claim_ai_photo_slot", "release_ai_photo_slot", "claim_global_ai_rate_limit", "claim_ai_text_slot", "rollup_daily_summary", "fork_public_meal_plan", "is_profile_available_for_public_plan", "claim_rate_limit", "guard_profile_sensitive_columns"]) {
+for (const functionName of ["claim_ai_photo_slot", "release_ai_photo_slot", "claim_global_ai_rate_limit", "claim_ai_text_slot", "rollup_daily_summary", "fork_public_meal_plan", "is_profile_available_for_public_plan", "claim_rate_limit", "guard_profile_sensitive_columns", "search_usda_foods"]) {
   if (!sql.includes(`function public.${functionName}`)) throw new Error(`Missing AI usage function: ${functionName}`);
 }
 

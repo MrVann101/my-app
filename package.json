@@ -24,6 +24,8 @@
     "verify:deletion-visibility": "node scripts/verify-deletion-visibility.mjs",
     "seed:public-plans": "node scripts/reset-and-seed-public-plans.mjs",
     "sync:public-plan-photos": "node scripts/sync-public-plan-photos.mjs",
+    "build:usda-data": "node scripts/build-usda-dataset.mjs",
+    "seed:usda-foods": "node scripts/seed-usda-foods.mjs",
     "grant:admin": "node scripts/grant-admin.mjs"
   },
   "dependencies": {
