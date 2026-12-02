@@ -72,19 +72,55 @@ describe("food log route", () => {
     };
     mockedCreateClient.mockResolvedValue(client as never);
 
+    const recipeInput = {
+      ...validInput,
+      foodName: "Chicken rice bowl",
+      isRecipe: true,
+      weightG: 1,
+      nutrientRate: {
+        caloriesPerG: 420,
+        proteinPerG: 32,
+        carbsPerG: 48,
+        fatPerG: 11,
+        fiberPerG: 0,
+        sodiumPerG: 0,
+        sugarPerG: 0,
+      },
+    };
     const response = await POST(new Request("http://localhost/api/food/log", {
       method: "POST",
-      body: JSON.stringify([validInput, { ...validInput, foodName: "Beans" }]),
+      body: JSON.stringify([validInput, recipeInput]),
     }));
 
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual({ logs: insertedLogs });
     expect(insertedPayloads).toHaveLength(1);
-    expect(insertedPayloads[0]).toHaveLength(2);
+    const insertedBatch = insertedPayloads[0];
+    if (!Array.isArray(insertedBatch)) throw new Error("Expected batch insert payload.");
+    expect(insertedBatch).toHaveLength(2);
+    expect(insertedBatch[1]).toMatchObject({
+      food_name: "Chicken rice bowl",
+      weight_g: 1,
+      calories: 420,
+      protein_g: 32,
+      carbs_g: 48,
+      fat_g: 11,
+      is_recipe: true,
+    });
   });
 
   it("marks a recipe log as one serving", () => {
-    expect(foodLogInputSchema.parse({ ...validInput, isRecipe: true }).isRecipe).toBe(true);
+    const perServingRate = {
+      caloriesPerG: 420,
+      proteinPerG: 32,
+      carbsPerG: 48,
+      fatPerG: 11,
+      fiberPerG: 0,
+      sodiumPerG: 0,
+      sugarPerG: 0,
+    };
+    expect(foodLogInputSchema.parse({ ...validInput, isRecipe: true, nutrientRate: perServingRate }).isRecipe).toBe(true);
+    expect(() => foodLogInputSchema.parse({ ...validInput, nutrientRate: perServingRate })).toThrow();
     expect(foodLogInputSchema.parse(validInput).isRecipe).toBe(false);
   });
 

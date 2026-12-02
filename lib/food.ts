@@ -11,6 +11,16 @@ export const nutrientRateSchema = z.object({
   sugarPerG: z.number().finite().nonnegative().max(1.2),
 });
 
+export const recipeServingNutrientRateSchema = z.object({
+  caloriesPerG: z.number().finite().nonnegative().max(5_000),
+  proteinPerG: z.number().finite().nonnegative().max(500),
+  carbsPerG: z.number().finite().nonnegative().max(1_000),
+  fatPerG: z.number().finite().nonnegative().max(500),
+  fiberPerG: z.number().finite().nonnegative().max(1_000),
+  sodiumPerG: z.number().finite().nonnegative().max(100_000),
+  sugarPerG: z.number().finite().nonnegative().max(1_000),
+});
+
 export const foodWeightSchema = z.number().finite().positive().max(100_000);
 
 export function getWeightWarning(weightG: number): string | null {
@@ -28,6 +38,17 @@ export function computeNutrients(weightG: number, nutrientRate: NutrientRate): C
   const weight = foodWeightSchema.parse(weightG);
   const rate = nutrientRateSchema.parse(nutrientRate);
 
+  return computeTotals(weight, rate);
+}
+
+export function computeRecipeNutrients(servings: number, nutrientRate: NutrientRate): ComputedNutrients {
+  const servingCount = foodWeightSchema.parse(servings);
+  const rate = recipeServingNutrientRateSchema.parse(nutrientRate);
+
+  return computeTotals(servingCount, rate);
+}
+
+function computeTotals(weight: number, rate: NutrientRate): ComputedNutrients {
   return {
     calories: round(rate.caloriesPerG * weight),
     proteinG: round(rate.proteinPerG * weight),

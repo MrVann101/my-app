@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { apiErrorResponse, ApiError } from "@/lib/api";
-import { computeNutrients, foodWeightSchema } from "@/lib/food";
+import { computeNutrients, computeRecipeNutrients, foodWeightSchema } from "@/lib/food";
 import { createClient } from "@/lib/supabase/server";
 import { updateStreak } from "@/lib/streaks";
 
@@ -14,13 +14,13 @@ export async function PATCH(request: Request, context: Context) {
     const { id } = await context.params;
     const logId = parseId(id);
     const body = updateSchema.parse(await request.json());
-    const { data: existing, error: existingError } = await supabase.from("food_logs").select("id, log_date").eq("id", logId).eq("user_id", user.id).maybeSingle();
+    const { data: existing, error: existingError } = await supabase.from("food_logs").select("id, log_date, is_recipe").eq("id", logId).eq("user_id", user.id).maybeSingle();
     if (existingError) throw new ApiError(400, existingError.message, "food_log_fetch_failed");
     if (!existing) throw new ApiError(404, "Food log not found.", "food_log_not_found");
 
     const { data: source, error: sourceError } = await supabase.from("food_logs").select("calories_per_g, protein_per_g, carbs_per_g, fat_per_g, fiber_per_g, sodium_per_g, sugar_per_g").eq("id", logId).eq("user_id", user.id).single();
     if (sourceError) throw new ApiError(400, sourceError.message, "food_log_fetch_failed");
-    const computed = computeNutrients(body.weightG, {
+    const nutrientRate = {
       caloriesPerG: Number(source.calories_per_g),
       proteinPerG: Number(source.protein_per_g),
       carbsPerG: Number(source.carbs_per_g),
@@ -28,7 +28,10 @@ export async function PATCH(request: Request, context: Context) {
       fiberPerG: Number(source.fiber_per_g),
       sodiumPerG: Number(source.sodium_per_g),
       sugarPerG: Number(source.sugar_per_g),
-    });
+    };
+    const computed = existing.is_recipe
+      ? computeRecipeNutrients(body.weightG, nutrientRate)
+      : computeNutrients(body.weightG, nutrientRate);
     const { data: log, error } = await supabase.from("food_logs").update({
       weight_g: body.weightG,
       calories: computed.calories,

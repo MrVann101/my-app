@@ -24,12 +24,49 @@ describe("food provider search", () => {
     const result = await searchFoods("snack");
     expect(result.providerUsed).toBe("off");
     expect(result.results[0].foodName).toBe("Fallback snack");
+    const offUrl = new URL(String(vi.mocked(globalThis.fetch).mock.calls[1][0]));
+    expect(offUrl.pathname).toBe("/api/v2/search");
+    expect(offUrl.searchParams.get("fields")).toBe("code,product_name,brands,nutriments");
   });
 
   it("returns no results for an empty query", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     expect(await searchFoods("   ")).toEqual({ results: [], providerUsed: "none" });
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("returns a clearly labeled local estimate when both providers fail for a known food", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("provider unavailable"));
+
+    const result = await searchFoods("garlic");
+
+    expect(result.providerUsed).toBe("estimate");
+    expect(result.results).toHaveLength(1);
+    expect(result.results[0]).toMatchObject({
+      foodName: "garlic",
+      defaultWeightG: 100,
+      dataSource: "estimate",
+      nutrientRate: { caloriesPerG: 1.49 },
+    });
+  });
+
+  it("still reports provider failure for foods without a local estimate", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("provider unavailable"));
+
+    await expect(searchFoods("dragon fruit outage")).rejects.toThrow(
+      "Food search providers are temporarily unavailable.",
+    );
+  });
+
+  it("explains USDA rate limits when no local estimate is available", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response("rate limited", { status: 429 }))
+      .mockResolvedValueOnce(new Response("provider unavailable", { status: 503 }));
+
+    await expect(searchFoods("dragon fruit rate limit")).rejects.toMatchObject({
+      message: "Food search limits were reached. Try again later or configure a USDA API key.",
+      retryable: true,
+    });
   });
 
   it("caches repeated normalized queries briefly", async () => {

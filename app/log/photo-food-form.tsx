@@ -46,6 +46,38 @@ export default function PhotoFoodForm({ initialMealType }: { initialMealType?: s
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
+  const cameraVideoRef = useRef<HTMLVideoElement>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const isMountedRef = useRef(true);
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [isRequestingCamera, setIsRequestingCamera] = useState(false);
+
+  function closeCamera() {
+    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+    cameraStreamRef.current = null;
+    setIsCameraOpen(false);
+  }
+
+  useEffect(() => {
+    if (!isCameraOpen || !cameraVideoRef.current || !cameraStreamRef.current) return;
+    const video = cameraVideoRef.current;
+    video.srcObject = cameraStreamRef.current;
+    void video.play().catch(() => {
+      setError("Unable to start the camera preview. Check browser permissions and try again.");
+      closeCamera();
+    });
+    return () => {
+      video.srcObject = null;
+    };
+  }, [isCameraOpen]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
 
   useEffect(() => {
     const normalized = normalizeMealSlot(initialMealType);
@@ -78,10 +110,76 @@ export default function PhotoFoodForm({ initialMealType }: { initialMealType?: s
     setError(null);
     setStatus(null);
     if (target === "camera") {
-      cameraInputRef.current?.click();
+      void requestCameraAccess();
     } else {
       galleryInputRef.current?.click();
     }
+  }
+
+  async function requestCameraAccess() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setStatus("Camera preview is unavailable in this browser. Opening the device camera instead.");
+      cameraInputRef.current?.click();
+      return;
+    }
+
+    setIsRequestingCamera(true);
+    setStatus("Requesting camera permission...");
+    try {
+      cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false,
+      });
+      if (!isMountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      cameraStreamRef.current = stream;
+      setIsCameraOpen(true);
+      setStatus("Camera is active. Take a photo when ready.");
+    } catch (reason) {
+      if (!isMountedRef.current) return;
+      const errorName = reason instanceof DOMException ? reason.name : "";
+      if (errorName === "NotAllowedError" || errorName === "PermissionDeniedError") {
+        setError("Camera permission was denied. Allow camera access in your browser settings, or upload from your gallery.");
+      } else if (errorName === "NotFoundError" || errorName === "DevicesNotFoundError") {
+        setError("No camera is available on this device.");
+      } else {
+        setError("Unable to access the camera. Check browser permissions and try again.");
+      }
+    } finally {
+      if (isMountedRef.current) setIsRequestingCamera(false);
+    }
+  }
+
+  async function captureCameraPhoto() {
+    const video = cameraVideoRef.current;
+    if (!video || video.videoWidth === 0 || video.videoHeight === 0) {
+      setError("The camera is still starting. Please wait a moment and try again.");
+      return;
+    }
+
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight));
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    const context = canvas.getContext("2d");
+    if (!context) {
+      setError("Unable to capture an image from the camera.");
+      return;
+    }
+
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    if (!blob) {
+      setError("Unable to capture an image from the camera.");
+      return;
+    }
+
+    const file = new File([blob], `bitewise-camera-${Date.now()}.jpg`, { type: "image/jpeg" });
+    closeCamera();
+    void analyzeFile(file);
   }
 
   async function analyzeFile(file: File) {
@@ -256,18 +354,74 @@ export default function PhotoFoodForm({ initialMealType }: { initialMealType?: s
         onChange={handleFileChange}
       />
 
+      {isCameraOpen && (
+        <div
+          aria-labelledby="camera-dialog-title"
+          aria-modal="true"
+          className="fixed inset-0 z-50 grid place-items-center bg-[var(--scrim)] p-4"
+          role="dialog"
+        >
+          <div className="w-full max-w-lg space-y-4 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 shadow-xl sm:p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-[var(--foreground)]" id="camera-dialog-title">Camera is on</h2>
+                <p className="mt-1 text-xs text-[var(--ink-muted)]" role="status">Take a photo when ready. Your image will be analyzed after capture.</p>
+              </div>
+              <button
+                aria-label="Close camera"
+                className="active-press grid size-11 shrink-0 place-items-center rounded-xl text-[var(--ink-muted)] hover:bg-[var(--surface-muted)]"
+                onClick={closeCamera}
+                type="button"
+              >
+                <IconX className="size-4" />
+              </button>
+            </div>
+            <video
+              autoPlay
+              className="aspect-[4/3] w-full rounded-xl bg-black object-cover"
+              muted
+              playsInline
+              ref={cameraVideoRef}
+            />
+            {error && <p className="text-xs font-semibold text-[var(--coral)]" role="alert">{error}</p>}
+            <div className="grid gap-2 sm:grid-cols-2">
+              <button
+                className="active-press min-h-11 rounded-xl bg-[var(--leaf)] px-4 text-sm font-bold text-[var(--on-leaf)] hover:bg-[var(--leaf-deep)]"
+                onClick={() => void captureCameraPhoto()}
+                type="button"
+              >
+                Take photo
+              </button>
+              <button
+                className="active-press min-h-11 rounded-xl border border-[var(--border-control)] px-4 text-sm font-bold text-[var(--foreground)] hover:bg-[var(--surface-muted)]"
+                onClick={() => {
+                  closeCamera();
+                  setError(null);
+                  setStatus(null);
+                }}
+                type="button"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="grid gap-3 sm:grid-cols-2">
         <button
           type="button"
           onClick={() => openFilePicker("camera")}
-          disabled={isAnalyzing}
+          disabled={isAnalyzing || isRequestingCamera}
           className="active-press flex min-h-11 flex-col items-center justify-center rounded-2xl border border-[var(--border-control)] bg-[var(--surface)] p-6 text-center shadow-xs transition-colors hover:border-[var(--leaf)] hover:bg-[var(--surface-muted)] disabled:opacity-50"
         >
           <div className="grid size-12 place-items-center rounded-2xl bg-[var(--leaf-light)] text-[var(--leaf-ink)]">
             <IconCamera className="size-6" />
           </div>
-          <strong className="mt-3 text-sm font-bold text-[var(--foreground)]">Take Photo with Camera</strong>
-          <span className="mt-1 text-xs text-[var(--ink-muted)]">Opens live camera capture</span>
+          <strong className="mt-3 text-sm font-bold text-[var(--foreground)]">
+            {isRequestingCamera ? "Requesting camera access..." : "Take Photo with Camera"}
+          </strong>
+          <span className="mt-1 text-xs text-[var(--ink-muted)]">Requests camera permission before opening a live preview</span>
         </button>
 
         <button

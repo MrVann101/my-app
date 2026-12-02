@@ -151,7 +151,7 @@ export default function AppShell({
 
       <div className="mx-auto flex min-h-[100dvh] max-w-7xl">
         {/* Fixed/Sticky Desktop Sidebar */}
-        <aside className="hidden w-64 shrink-0 border-r border-[var(--line)] bg-[var(--surface)] px-5 py-7 md:sticky md:top-0 md:flex md:h-[100dvh] md:flex-col md:justify-between md:overflow-y-auto">
+        <aside className="hidden w-64 shrink-0 border-r border-[var(--line)] bg-[var(--surface)] px-5 py-7 md:sticky md:top-0 md:flex md:h-[100dvh] md:flex-col md:justify-between md:overflow-y-auto md:overscroll-y-contain">
           <div>
             <Link
               className="active-press inline-flex min-h-11 items-center gap-3 text-lg font-bold tracking-tight text-[var(--foreground)]"
@@ -233,8 +233,9 @@ export default function AppShell({
 
         {/* Main Content Area */}
         <main id="main-content" className="min-w-0 flex-1 pb-28 md:pb-12">
+          <div aria-hidden="true" className="h-[calc(76px+env(safe-area-inset-top))] md:hidden" />
           <header
-            className={`sticky top-0 z-30 flex items-center justify-between gap-2 border-b px-3.5 py-2.5 transition-[background-color,border-color,box-shadow] duration-200 sm:gap-3 sm:px-8 sm:py-3.5 md:px-10 md:py-4 ${
+            className={`fixed inset-x-0 top-0 z-30 flex min-h-[calc(76px+env(safe-area-inset-top))] items-center justify-between gap-2 border-b px-3.5 pt-[calc(0.625rem+env(safe-area-inset-top))] pb-2.5 transition-[background-color,border-color,box-shadow] duration-200 sm:gap-3 sm:px-8 sm:py-3.5 sm:pt-[calc(0.875rem+env(safe-area-inset-top))] md:sticky md:inset-x-auto md:top-0 md:min-h-0 md:px-10 md:py-4 md:pt-4 ${
               isScrolled
                 ? "border-[var(--line)]/80 bg-[var(--surface)]/55 shadow-xs backdrop-blur-xl backdrop-saturate-150"
                 : "border-[var(--line)]/60 bg-[var(--background)]/75 backdrop-blur-md"

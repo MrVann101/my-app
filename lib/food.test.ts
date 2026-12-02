@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { combineFoodEstimates, computeNutrients, displayNutrient, getWeightWarning, nutrientRateSchema } from "@/lib/food";
+import { combineFoodEstimates, computeNutrients, computeRecipeNutrients, displayNutrient, getWeightWarning, nutrientRateSchema } from "@/lib/food";
 
 describe("food nutrient scaling", () => {
   const rate = {
@@ -30,6 +30,30 @@ describe("food nutrient scaling", () => {
     expect(full.calories).toBe(half.calories * 2);
     expect(full.proteinG).toBe(half.proteinG * 2);
     expect(full.sodiumMg).toBe(half.sodiumMg * 2);
+  });
+
+  it("calculates recipe nutrition by servings without applying per-gram limits", () => {
+    const perServing = {
+      caloriesPerG: 420,
+      proteinPerG: 32,
+      carbsPerG: 48,
+      fatPerG: 11,
+      fiberPerG: 0,
+      sodiumPerG: 0,
+      sugarPerG: 0,
+    };
+
+    expect(computeRecipeNutrients(1, perServing)).toEqual({
+      calories: 420,
+      proteinG: 32,
+      carbsG: 48,
+      fatG: 11,
+      fiberG: 0,
+      sodiumMg: 0,
+      sugarG: 0,
+    });
+    expect(computeRecipeNutrients(2, perServing).calories).toBe(840);
+    expect(() => computeNutrients(1, perServing)).toThrow();
   });
 
   it("combines detected foods into one estimate while preserving total nutrients", () => {

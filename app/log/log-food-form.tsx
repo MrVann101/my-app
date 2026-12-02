@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { computeNutrients, getWeightWarning } from "@/lib/food";
+import { getFoodEstimateCaloriesPerGram } from "@/lib/food-estimates";
 import { getBrowserDate, getBrowserTimezone } from "@/lib/date";
 import { defaultMealTypeByHour, MEAL_SLOTS, normalizeMealSlot, type MealSlot } from "@/lib/meal-slot";
 import type { NutrientRate } from "@/lib/types";
@@ -14,7 +15,7 @@ export type SearchResult = {
   brandName: string | null;
   defaultWeightG: number;
   nutrientRate: NutrientRate;
-  dataSource: "usda" | "off";
+  dataSource: "usda" | "off" | "estimate";
 };
 
 const emptyRate: NutrientRate = {
@@ -27,26 +28,18 @@ const emptyRate: NutrientRate = {
   sugarPerG: 0,
 };
 
-const SMART_FOOD_RATES: Record<string, number> = {
-  chicken: 2.2,
-  "fried chicken": 2.4,
-  "chicken breast": 1.65,
-  egg: 1.55,
-  "boiled egg": 1.55,
-  rice: 1.3,
-  "white rice": 1.3,
-  apple: 0.52,
-  banana: 0.89,
-  pizza: 2.66,
-  salmon: 2.08,
-  steak: 2.5,
-  bread: 2.65,
-  toast: 2.65,
-  burger: 2.5,
-  salad: 0.4,
-  milk: 0.6,
-  oats: 3.89,
-};
+function estimatedSearchResult(query: string): SearchResult | null {
+  const caloriesPerG = getFoodEstimateCaloriesPerGram(query);
+  if (caloriesPerG === null) return null;
+  return {
+    providerId: `estimate:${query.trim().toLocaleLowerCase()}`,
+    foodName: query.trim(),
+    brandName: null,
+    defaultWeightG: 100,
+    nutrientRate: { ...emptyRate, caloriesPerG },
+    dataSource: "estimate",
+  };
+}
 
 export default function LogFoodForm({ initialMealType }: { initialMealType?: string } = {}) {
   const [foodName, setFoodName] = useState("");
@@ -54,7 +47,6 @@ export default function LogFoodForm({ initialMealType }: { initialMealType?: str
   const [mealType, setMealType] = useState<MealSlot>(() => normalizeMealSlot(initialMealType) ?? "snack");
   const userChangedSlot = useRef(false);
   const portionSectionRef = useRef<HTMLDivElement>(null);
-  const suppressNextSearchRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
 
   const [rate, setRate] = useState<NutrientRate>(emptyRate);
@@ -98,6 +90,8 @@ export default function LogFoodForm({ initialMealType }: { initialMealType?: str
 
     setIsSearching(true);
     setSearchError(null);
+    setSearchResults([]);
+    setHasSearched(false);
 
     try {
       const response = await fetch(`/api/food/search?q=${encodeURIComponent(trimmed)}`, {
@@ -105,46 +99,47 @@ export default function LogFoodForm({ initialMealType }: { initialMealType?: str
       });
       const payload = await response.json();
       if (!response.ok) {
-        setSearchError(payload.error?.message ?? "Food search is unavailable right now.");
+        const message = payload.error?.message ?? "Food search is unavailable right now.";
+        const fallback = (response.status === 429 || response.status >= 500) ? estimatedSearchResult(trimmed) : null;
+        if (fallback) {
+          setSearchResults([fallback]);
+          setLastSearchedQuery(trimmed);
+          setHasSearched(true);
+          setSearchError(
+            response.status === 429
+              ? `${message} An approximate estimate is shown below; review it before logging.`
+              : "The food database is unavailable. Review this approximate estimate before logging.",
+          );
+        } else {
+          setSearchError(message);
+        }
         return;
       }
-      setSearchResults(payload.results ?? []);
+      const results = payload.results ?? [];
+      const fallback = results.length === 0 ? estimatedSearchResult(trimmed) : null;
+      setSearchResults(fallback ? [fallback] : results);
       setLastSearchedQuery(trimmed);
       setHasSearched(true);
+      if (fallback) {
+        setSearchError("No database match was found. Review this approximate estimate before logging.");
+      }
     } catch (reason) {
       if (reason instanceof DOMException && reason.name === "AbortError") return;
-      setSearchError("Unable to search foods. Check your connection and try again.");
+      const fallback = estimatedSearchResult(trimmed);
+      if (fallback) {
+        setSearchResults([fallback]);
+        setLastSearchedQuery(trimmed);
+        setHasSearched(true);
+        setSearchError("Unable to reach the food database. Review this approximate estimate before logging.");
+      } else {
+        setSearchError("Unable to search foods. Check your connection and try again.");
+      }
     } finally {
       if (abortRef.current === controller) {
         setIsSearching(false);
       }
     }
   }, []);
-
-  useEffect(() => {
-    if (suppressNextSearchRef.current) {
-      suppressNextSearchRef.current = false;
-      return;
-    }
-
-    const trimmed = foodName.trim();
-    if (trimmed.length < 2) {
-      abortRef.current?.abort();
-      const timer = window.setTimeout(() => {
-        setIsSearching(false);
-        setSearchResults([]);
-        setHasSearched(false);
-        setSearchError(null);
-      }, 0);
-      return () => window.clearTimeout(timer);
-    }
-
-    const timer = window.setTimeout(() => {
-      void runSearch(trimmed);
-    }, 320);
-
-    return () => window.clearTimeout(timer);
-  }, [foodName, runSearch]);
 
   const parsedWeightG = useMemo(() => {
     const num = Number(weightInput);
@@ -183,36 +178,43 @@ export default function LogFoodForm({ initialMealType }: { initialMealType?: str
     parsedWeightG > 0;
 
   function handleFoodNameChange(name: string) {
-    suppressNextSearchRef.current = false;
+    abortRef.current?.abort();
+    abortRef.current = null;
     setDismissedSearch(false);
     setFoodName(name);
     setSource("manual");
     setDataSource(null);
     setSaved(null);
+    setIsSearching(false);
+    setSearchResults([]);
+    setHasSearched(false);
+    setSearchError(null);
 
-    const lower = name.trim().toLowerCase();
-    const matchedRate = SMART_FOOD_RATES[lower];
-    if (matchedRate) {
+    const matchedRate = getFoodEstimateCaloriesPerGram(name);
+    if (matchedRate !== null) {
       setBaseWeightInput("100");
       setCaloriesInput(String(Math.round(matchedRate * 100)));
       setRate({ ...emptyRate, caloriesPerG: matchedRate });
       setIsAutoEstimated(true);
     } else {
+      setBaseWeightInput("100");
+      setCaloriesInput("0");
+      setRate(emptyRate);
       setIsAutoEstimated(false);
     }
   }
 
   function handleSearchSelect(result: SearchResult) {
-    suppressNextSearchRef.current = true;
     abortRef.current?.abort();
     setFoodName(result.foodName);
     setWeightInput(String(result.defaultWeightG));
     setBaseWeightInput("100");
     setCaloriesInput(String(Math.round(result.nutrientRate.caloriesPerG * 100)));
     setRate(result.nutrientRate);
-    setSource("database");
-    setDataSource(result.dataSource);
-    setIsAutoEstimated(false);
+    const isEstimate = result.dataSource === "estimate";
+    setSource(isEstimate ? "manual" : "database");
+    setDataSource(result.dataSource === "estimate" ? null : result.dataSource);
+    setIsAutoEstimated(isEstimate);
     setSearchResults([]);
     setHasSearched(false);
     setSearchError(null);
@@ -223,7 +225,6 @@ export default function LogFoodForm({ initialMealType }: { initialMealType?: str
   }
 
   function handleClearFood() {
-    suppressNextSearchRef.current = false;
     abortRef.current?.abort();
     setFoodName("");
     setRate(emptyRate);
@@ -363,9 +364,8 @@ export default function LogFoodForm({ initialMealType }: { initialMealType?: str
               value={foodName}
               onChange={(event) => handleFoodNameChange(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && effectiveRate.caloriesPerG <= 0 && foodName.trim().length >= 2) {
+                if (event.key === "Enter" && foodName.trim().length >= 2) {
                   event.preventDefault();
-                  suppressNextSearchRef.current = false;
                   setDismissedSearch(false);
                   void runSearch(foodName);
                 }
@@ -387,7 +387,6 @@ export default function LogFoodForm({ initialMealType }: { initialMealType?: str
             type="button"
             disabled={isSearching || foodName.trim().length < 2}
             onClick={() => {
-              suppressNextSearchRef.current = false;
               setDismissedSearch(false);
               void runSearch(foodName);
             }}
@@ -422,7 +421,9 @@ export default function LogFoodForm({ initialMealType }: { initialMealType?: str
           <div className="space-y-2 rounded-2xl border border-[var(--line)] bg-[var(--background)]/70 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <p className="text-xs font-semibold text-[var(--ink-muted)]">
-                {searchResults.length} database {searchResults.length === 1 ? "match" : "matches"} — pick one or enter custom below
+                {searchResults.some((result) => result.dataSource === "estimate")
+                  ? "Approximate estimate — review it before logging"
+                  : `${searchResults.length} database ${searchResults.length === 1 ? "match" : "matches"} — pick one or enter custom below`}
               </p>
               <button
                 type="button"
@@ -450,7 +451,7 @@ export default function LogFoodForm({ initialMealType }: { initialMealType?: str
                               : "bg-[var(--surface-muted)] text-[var(--ink-muted)]"
                           }`}
                         >
-                          {isGeneric ? "Whole food" : result.brandName}
+                          {result.dataSource === "estimate" ? "Estimate" : isGeneric ? "Whole food" : result.brandName}
                         </span>
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--ink-muted)]">

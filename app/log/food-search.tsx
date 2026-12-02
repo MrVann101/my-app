@@ -10,7 +10,7 @@ export type SearchResult = {
   brandName: string | null;
   defaultWeightG: number;
   nutrientRate: NutrientRate;
-  dataSource: "usda" | "off";
+  dataSource: "usda" | "off" | "estimate";
 };
 
 export default function FoodSearch({
@@ -174,7 +174,9 @@ export default function FoodSearch({
             <p className="text-xs font-semibold text-[var(--ink-muted)]">
               Showing {results.length} database {results.length === 1 ? "match" : "matches"}
             </p>
-            <span className="text-[11px] font-medium text-[var(--leaf-ink)]">Verified database</span>
+            <span className="text-[11px] font-medium text-[var(--leaf-ink)]">
+              {results.every((result) => result.dataSource === "estimate") ? "Approximate estimate" : "Verified database"}
+            </span>
           </div>
           {results.map((result) => {
             const isChosen = selectedResult?.providerId === result.providerId;
@@ -191,7 +193,11 @@ export default function FoodSearch({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <strong className="truncate text-sm font-bold text-[var(--foreground)]">{result.foodName}</strong>
-                    {isGeneric ? (
+                    {result.dataSource === "estimate" ? (
+                      <span className="shrink-0 rounded-md bg-[var(--surface-muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-muted)]">
+                        Estimate
+                      </span>
+                    ) : isGeneric ? (
                       <span className="shrink-0 rounded-md bg-[var(--leaf-light)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--leaf-ink)]">
                         Whole food
                       </span>

@@ -1,8 +1,10 @@
-import { searchOpenFoodFacts, searchUsda, type FoodSearchResult } from "@/lib/food-providers";
+import { FoodProviderError, searchOpenFoodFacts, searchUsda, type FoodSearchResult } from "@/lib/food-providers";
+import { getFoodEstimateCaloriesPerGram } from "@/lib/food-estimates";
 
 const cacheTtlMs = 5 * 60 * 1000;
 const maxCacheEntries = 500;
-const searchCache = new Map<string, { expiresAt: number; value: { results: FoodSearchResult[]; providerUsed: "usda" | "off" | "none" } }>();
+type FoodSearchResponse = { results: FoodSearchResult[]; providerUsed: "usda" | "off" | "estimate" | "none" };
+const searchCache = new Map<string, { expiresAt: number; value: FoodSearchResponse }>();
 
 export class FoodSearchError extends Error {
   constructor(message: string, public readonly retryable = false) {
@@ -32,7 +34,7 @@ export function prioritizeGeneralFoods(results: FoodSearchResult[], query: strin
   });
 }
 
-export async function searchFoods(query: string): Promise<{ results: FoodSearchResult[]; providerUsed: "usda" | "off" | "none" }> {
+export async function searchFoods(query: string): Promise<FoodSearchResponse> {
   const normalizedQuery = query.trim();
   if (!normalizedQuery) return { results: [], providerUsed: "none" };
   const cacheKey = normalizedQuery.toLocaleLowerCase();
@@ -40,13 +42,15 @@ export async function searchFoods(query: string): Promise<{ results: FoodSearchR
   if (cached && cached.expiresAt > Date.now()) return cached.value;
   searchCache.delete(cacheKey);
 
+  let usdaRateLimited = false;
   try {
     const usdaResults = await searchUsda(normalizedQuery);
     if (usdaResults.length > 0) {
       const filtered = prioritizeGeneralFoods(usdaResults, normalizedQuery).slice(0, 8);
       return cacheResult(cacheKey, { results: filtered, providerUsed: "usda" });
     }
-  } catch {
+  } catch (error) {
+    usdaRateLimited = isRateLimitError(error);
     // USDA failure or no results falls through to Open Food Facts.
   }
 
@@ -55,11 +59,41 @@ export async function searchFoods(query: string): Promise<{ results: FoodSearchR
     const filtered = prioritizeGeneralFoods(offResults, normalizedQuery).slice(0, 8);
     return cacheResult(cacheKey, { results: filtered, providerUsed: filtered.length > 0 ? "off" : "none" });
   } catch (error) {
-    throw new FoodSearchError("Food search providers are temporarily unavailable.", error instanceof Error && error.message.includes("rate limit"));
+    const caloriesPerG = getFoodEstimateCaloriesPerGram(normalizedQuery);
+    if (caloriesPerG !== null) {
+      const estimate: FoodSearchResult = {
+        providerId: `estimate:${cacheKey}`,
+        foodName: normalizedQuery,
+        brandName: null,
+        defaultWeightG: 100,
+        nutrientRate: {
+          caloriesPerG,
+          proteinPerG: 0,
+          carbsPerG: 0,
+          fatPerG: 0,
+          fiberPerG: 0,
+          sodiumPerG: 0,
+          sugarPerG: 0,
+        },
+        dataSource: "estimate",
+      };
+      return cacheResult(cacheKey, { results: [estimate], providerUsed: "estimate" });
+    }
+    const rateLimited = usdaRateLimited || isRateLimitError(error);
+    throw new FoodSearchError(
+      rateLimited
+        ? "Food search limits were reached. Try again later or configure a USDA API key."
+        : "Food search providers are temporarily unavailable.",
+      rateLimited,
+    );
   }
 }
 
-function cacheResult(cacheKey: string, value: { results: FoodSearchResult[]; providerUsed: "usda" | "off" | "none" }) {
+function isRateLimitError(error: unknown): boolean {
+  return error instanceof FoodProviderError && error.message.toLowerCase().includes("rate limit");
+}
+
+function cacheResult(cacheKey: string, value: FoodSearchResponse) {
   const now = Date.now();
   if (searchCache.size >= maxCacheEntries) {
     for (const [key, entry] of searchCache.entries()) {

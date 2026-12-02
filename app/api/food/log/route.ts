@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { apiErrorResponse, ApiError, parseJson } from "@/lib/api";
 import { badgesForProgress } from "@/lib/badges";
-import { computeNutrients } from "@/lib/food";
+import { computeNutrients, computeRecipeNutrients } from "@/lib/food";
 import { foodLogRequestSchema } from "@/lib/food-log-schemas";
 import { isSafeFoodPhotoUrl } from "@/lib/image-security";
 import { logger } from "@/lib/logger";
@@ -34,7 +34,9 @@ export async function POST(request: Request) {
     }
 
     const rows = bodies.map((body) => {
-      const computed = computeNutrients(body.weightG, body.nutrientRate);
+      const computed = body.isRecipe
+        ? computeRecipeNutrients(body.weightG, body.nutrientRate)
+        : computeNutrients(body.weightG, body.nutrientRate);
       return {
         user_id: user.id,
         log_date: body.logDate,

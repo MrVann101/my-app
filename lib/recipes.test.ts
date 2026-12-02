@@ -29,6 +29,7 @@ describe("plan recipes", () => {
   it("accepts common ingredient names and plurals but rejects unrelated search text", () => {
     expect(isKnownIngredient("chicken")).toBe(true);
     expect(isKnownIngredient("tomatoes")).toBe(true);
+    expect(suggestIngredientCorrection("eggs")).toBeNull();
     expect(isKnownIngredient("dragonfruit")).toBe(false);
     expect(isKnownIngredient("weather forecast")).toBe(false);
     expect(availableIngredientsSchema.safeParse(["chicken", "tomatoes"]).success).toBe(true);

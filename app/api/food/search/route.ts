@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { apiErrorResponse, ApiError } from "@/lib/api";
-import { searchFoods } from "@/lib/food-search";
+import { FoodSearchError, searchFoods } from "@/lib/food-search";
 import { claimRateLimit } from "@/lib/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 
@@ -25,6 +25,13 @@ export async function GET(request: Request) {
     const result = await searchFoods(query.data);
     return Response.json(result);
   } catch (error) {
+    if (error instanceof FoodSearchError) {
+      return apiErrorResponse(new ApiError(
+        error.retryable ? 429 : 503,
+        error.message,
+        error.retryable ? "food_search_rate_limited" : "food_search_unavailable",
+      ));
+    }
     return apiErrorResponse(error);
   }
 }

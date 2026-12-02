@@ -8,7 +8,7 @@ export type FoodSearchResult = {
   brandName: string | null;
   defaultWeightG: number;
   nutrientRate: NutrientRate;
-  dataSource: Exclude<FoodDataSource, null>;
+  dataSource: Exclude<FoodDataSource, null> | "estimate";
 };
 
 export class FoodProviderError extends Error {
@@ -50,12 +50,10 @@ export async function searchUsda(query: string): Promise<FoodSearchResult[]> {
 }
 
 export async function searchOpenFoodFacts(query: string): Promise<FoodSearchResult[]> {
-  const url = new URL("https://world.openfoodfacts.org/cgi/search.pl");
+  const url = new URL("https://world.openfoodfacts.org/api/v2/search");
   url.searchParams.set("search_terms", query);
-  url.searchParams.set("search_simple", "1");
-  url.searchParams.set("action", "process");
-  url.searchParams.set("json", "1");
   url.searchParams.set("page_size", "20");
+  url.searchParams.set("fields", "code,product_name,brands,nutriments");
 
   const response = await fetchWithTimeout(url);
   if (response.status === 429) throw new FoodProviderError("off", "Open Food Facts rate limit reached.", true);
