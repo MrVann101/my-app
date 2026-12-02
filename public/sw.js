@@ -1,4 +1,4 @@
-const CACHE_NAME = "bitewise-shell-v3";
+const CACHE_NAME = "bitewise-shell-v4";
 const SHELL = ["/manifest.webmanifest", "/icon-192.svg", "/icon-512.svg"];
 
 self.addEventListener("install", (event) => {

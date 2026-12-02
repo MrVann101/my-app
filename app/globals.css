@@ -94,6 +94,27 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+.app-shell-header {
+  position: fixed;
+  inset-inline: 0;
+  top: 0;
+  z-index: 30;
+}
+
+.app-shell-mobile-nav {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 40;
+}
+
+@media (min-width: 48rem) {
+  .app-shell-header {
+    position: sticky;
+    inset-inline: auto;
+  }
+}
+
 button,
 a,
 input,

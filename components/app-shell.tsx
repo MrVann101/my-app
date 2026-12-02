@@ -235,7 +235,7 @@ export default function AppShell({
         <main id="main-content" className="min-w-0 flex-1 pb-28 md:pb-12">
           <div aria-hidden="true" className="h-[calc(76px+env(safe-area-inset-top))] md:hidden" />
           <header
-            className={`fixed inset-x-0 top-0 z-30 flex min-h-[calc(76px+env(safe-area-inset-top))] items-center justify-between gap-2 border-b px-3.5 pt-[calc(0.625rem+env(safe-area-inset-top))] pb-2.5 transition-[background-color,border-color,box-shadow] duration-200 sm:gap-3 sm:px-8 sm:py-3.5 sm:pt-[calc(0.875rem+env(safe-area-inset-top))] md:sticky md:inset-x-auto md:top-0 md:min-h-0 md:px-10 md:py-4 md:pt-4 ${
+            className={`app-shell-header flex min-h-[calc(76px+env(safe-area-inset-top))] items-center justify-between gap-2 border-b px-3.5 pt-[calc(0.625rem+env(safe-area-inset-top))] pb-2.5 transition-[background-color,border-color,box-shadow] duration-200 sm:gap-3 sm:px-8 sm:py-3.5 sm:pt-[calc(0.875rem+env(safe-area-inset-top))] md:min-h-0 md:px-10 md:py-4 md:pt-4 ${
               isScrolled
                 ? "border-[var(--line)]/80 bg-[var(--surface)]/55 shadow-xs backdrop-blur-xl backdrop-saturate-150"
                 : "border-[var(--line)]/60 bg-[var(--background)]/75 backdrop-blur-md"
@@ -282,7 +282,7 @@ export default function AppShell({
 
       {/* Fixed Mobile Bottom Navigation Bar */}
       <nav
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--line)]/80 bg-[var(--surface)]/72 px-2 py-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] backdrop-blur-xl backdrop-saturate-150 md:hidden"
+        className="app-shell-mobile-nav border-t border-[var(--line)]/80 bg-[var(--surface)]/72 px-2 py-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] backdrop-blur-xl backdrop-saturate-150 md:hidden"
         aria-label="Mobile navigation"
       >
         <div className="mx-auto flex max-w-md items-center justify-around">
