@@ -290,7 +290,7 @@ export default function DashboardContent() {
                   {isOverBudget ? "Calories Over Budget" : "Calories Remaining"}
                 </p>
                 <p className="tabular-nums mt-2 text-5xl font-extrabold tracking-tight text-white sm:text-6xl">
-                  {Math.abs(Math.round(remaining)).toLocaleString()}
+                  {Math.round(remaining).toLocaleString()}
                 </p>
                 <p className="mt-2 text-xs font-medium text-[#e5f2ea]">
                   {Math.round(consumed).toLocaleString()} logged · {Math.round(burned).toLocaleString()} exercise credit
