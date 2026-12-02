@@ -248,7 +248,7 @@ export default function SavedMealsTab({ initialMealType }: { initialMealType?: s
 
       {status && (
         <div
-          className="fixed bottom-24 left-4 right-4 z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-[var(--leaf)] bg-[var(--leaf-light)] px-4 py-3 text-xs font-bold text-[var(--leaf-ink)] shadow-lg md:bottom-6"
+          className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] left-4 right-4 z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-[var(--leaf)] bg-[var(--leaf-light)] px-4 py-3 text-xs font-bold text-[var(--leaf-ink)] shadow-lg md:bottom-6"
           role="status"
         >
           <span className="inline-flex min-w-0 items-center gap-2">

@@ -338,9 +338,9 @@ export default function HeaderSearch() {
           setIsOpen(true);
         }}
         aria-label="Search pages, settings, and meal plans"
-        className="active-press relative flex size-10 items-center justify-center gap-2 rounded-full border border-[var(--border-control)] bg-[var(--surface)] text-xs font-semibold text-[var(--ink-muted)] shadow-xs transition-colors after:absolute after:-inset-0.5 after:content-[''] hover:border-[var(--leaf)] hover:text-[var(--foreground)] sm:h-11 sm:w-auto sm:rounded-xl sm:px-3.5 sm:after:hidden"
+        className="active-press relative flex size-10 shrink-0 items-center justify-center gap-2 rounded-full border border-[var(--border-control)] bg-[var(--surface)] text-xs font-semibold text-[var(--ink-muted)] shadow-xs transition-colors after:absolute after:-inset-0.5 after:content-[''] hover:border-[var(--leaf)] hover:text-[var(--foreground)] sm:h-11 sm:w-auto sm:rounded-xl sm:px-3.5 sm:after:hidden"
       >
-        <IconSearch className="size-4 shrink-0 text-[var(--leaf)]" />
+        <IconSearch className="size-4.5 shrink-0 text-[var(--leaf)] sm:size-4" />
         <span className="hidden sm:inline">Search</span>
       </button>
 

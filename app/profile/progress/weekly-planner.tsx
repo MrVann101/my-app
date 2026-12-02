@@ -1276,7 +1276,7 @@ export default function WeeklyPlanner() {
       )}
 
       {current && !isCreating && isDirty && (
-        <div className="sticky bottom-20 z-20 flex items-center justify-between gap-3 rounded-2xl border border-[var(--leaf)] bg-[var(--surface)]/95 px-4 py-3 shadow-lg backdrop-blur-md md:bottom-4">
+        <div className="sticky bottom-4 z-20 flex items-center justify-between gap-3 rounded-2xl border border-[var(--leaf)] bg-[var(--surface)]/95 px-4 py-3 shadow-lg backdrop-blur-md">
           <span className="text-xs font-bold text-[var(--foreground)]">You have unsaved changes</span>
           <button
             type="button"

@@ -204,7 +204,7 @@ export default function HeaderNotifications() {
             : "border-[var(--border-control)] text-[var(--ink-muted)] hover:text-[var(--foreground)]"
         }`}
       >
-        <IconBell className="size-4.5 sm:size-5" />
+        <IconBell className="size-4.5 shrink-0 sm:size-5" />
         {unreadCount > 0 && (
           <span
             aria-hidden="true"

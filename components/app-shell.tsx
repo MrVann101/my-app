@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import HeaderNotifications from "./header-notifications";
 import HeaderSearch from "./header-search";
 import {
@@ -91,6 +91,7 @@ export default function AppShell({
   children: ReactNode;
 }) {
   const pathname = usePathname();
+  const mainScrollRef = useRef<HTMLElement>(null);
   const [isScrolled, setIsScrolled] = useState(false);
   const [isAdmin, setIsAdmin] = useState(() => pathname.startsWith("/admin"));
   const profileImage = useSyncExternalStore(
@@ -98,6 +99,15 @@ export default function AppShell({
     getProfileImage,
     getServerProfileImage,
   );
+
+  useEffect(() => {
+    document.documentElement.classList.add("has-app-shell");
+    return () => {
+      if (!document.querySelector(".app-shell-root")) {
+        document.documentElement.classList.remove("has-app-shell");
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -131,17 +141,47 @@ export default function AppShell({
   }, []);
 
   useEffect(() => {
-    const updateScroll = () => setIsScrolled(window.scrollY > 8);
+    const mainEl = mainScrollRef.current;
+    const updateScroll = () => {
+      const mainScrollTop = mainEl?.scrollTop ?? 0;
+      setIsScrolled(window.scrollY > 8 || mainScrollTop > 8);
+    };
     const timer = window.setTimeout(updateScroll, 0);
     window.addEventListener("scroll", updateScroll, { passive: true });
+    mainEl?.addEventListener("scroll", updateScroll, { passive: true });
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("scroll", updateScroll);
+      mainEl?.removeEventListener("scroll", updateScroll);
     };
   }, []);
 
+  useEffect(() => {
+    const mainEl = mainScrollRef.current;
+    if (mainEl) {
+      mainEl.scrollTop = 0;
+    }
+    const timer = window.setTimeout(() => {
+      setIsScrolled(window.scrollY > 8 || (mainScrollRef.current?.scrollTop ?? 0) > 8);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [pathname]);
+
+  function handleMobileNavClick(event: MouseEvent<HTMLAnchorElement>, isActive: boolean) {
+    if (!isActive) return;
+    event.preventDefault();
+    const behavior: ScrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "auto"
+      : "smooth";
+    if (mainScrollRef.current && mainScrollRef.current.scrollTop > 0) {
+      mainScrollRef.current.scrollTo({ top: 0, behavior });
+    } else if (window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior });
+    }
+  }
+
   return (
-    <div className="min-h-[100dvh] bg-[var(--background)] text-[var(--foreground)]">
+    <div className="app-shell-root flex flex-col bg-[var(--background)] text-[var(--foreground)] md:block md:min-h-[100dvh]">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-[var(--leaf)] focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-[var(--on-leaf)] focus:shadow-lg"
@@ -149,7 +189,7 @@ export default function AppShell({
         Skip to content
       </a>
 
-      <div className="mx-auto flex min-h-[100dvh] max-w-7xl">
+      <div className="app-shell-body mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col overflow-hidden md:min-h-[100dvh] md:flex-row md:overflow-visible">
         {/* Fixed/Sticky Desktop Sidebar */}
         <aside className="hidden w-64 shrink-0 border-r border-[var(--line)] bg-[var(--surface)] px-5 py-7 md:sticky md:top-0 md:flex md:h-[100dvh] md:flex-col md:justify-between md:overflow-y-auto md:overscroll-y-contain">
           <div>
@@ -232,24 +272,27 @@ export default function AppShell({
         </aside>
 
         {/* Main Content Area */}
-        <main id="main-content" className="min-w-0 flex-1 pb-28 md:pb-12">
-          <div aria-hidden="true" className="h-[calc(76px+env(safe-area-inset-top))] md:hidden" />
+        <div className="app-shell-content flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:overflow-visible">
           <header
-            className={`app-shell-header flex min-h-[calc(76px+env(safe-area-inset-top))] items-center justify-between gap-2 border-b px-3.5 pt-[calc(0.625rem+env(safe-area-inset-top))] pb-2.5 transition-[background-color,border-color,box-shadow] duration-200 sm:gap-3 sm:px-8 sm:py-3.5 sm:pt-[calc(0.875rem+env(safe-area-inset-top))] md:min-h-0 md:px-10 md:py-4 md:pt-4 ${
+            className={`app-shell-header z-30 flex shrink-0 items-center justify-between gap-2 border-b pt-[calc(0.625rem+env(safe-area-inset-top))] pb-2.5 pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] transition-[background-color,border-color,box-shadow] duration-200 sm:gap-3 sm:px-6 sm:pt-[calc(0.75rem+env(safe-area-inset-top))] sm:pb-3 md:sticky md:top-0 md:px-10 md:py-4 md:pt-4 ${
               isScrolled
-                ? "border-[var(--line)]/80 bg-[var(--surface)]/55 shadow-xs backdrop-blur-xl backdrop-saturate-150"
-                : "border-[var(--line)]/60 bg-[var(--background)]/75 backdrop-blur-md"
+                ? "border-[var(--line)] bg-[var(--surface)]/95 shadow-xs backdrop-blur-md"
+                : "border-[var(--line)]/70 bg-[var(--background)]/95 backdrop-blur-md"
             }`}
           >
             <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
-              <Link aria-label="Bitewise home" className="active-press shrink-0 md:hidden" href="/dashboard">
-                <IconBitewiseLogo className="size-8 shadow-2xs sm:size-9" />
+              <Link
+                aria-label="Bitewise home"
+                className="active-press grid size-10 shrink-0 place-items-center rounded-xl md:hidden"
+                href="/dashboard"
+              >
+                <IconBitewiseLogo className="size-8 shrink-0 shadow-2xs sm:size-9" />
               </Link>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[10px] font-bold uppercase tracking-wider leading-tight text-[var(--leaf)] sm:text-xs">
                   {eyebrow}
                 </p>
-                <h1 className="mt-0.5 line-clamp-2 text-base font-bold leading-tight tracking-tight text-[var(--foreground)] sm:line-clamp-1 sm:text-xl md:text-2xl">
+                <h1 className="mt-0.5 truncate text-base font-bold leading-snug tracking-tight text-[var(--foreground)] sm:text-xl md:text-2xl">
                   {title}
                 </h1>
               </div>
@@ -260,7 +303,7 @@ export default function AppShell({
               <HeaderNotifications />
               <Link
                 aria-label="Open profile and settings"
-                className={`relative grid size-10 shrink-0 place-items-center overflow-hidden rounded-full border bg-[var(--surface)] shadow-xs transition-colors after:absolute after:-inset-0.5 after:content-[''] hover:bg-[var(--surface-muted)] sm:size-11 sm:after:hidden ${
+                className={`relative grid size-10 shrink-0 place-items-center rounded-full border bg-[var(--surface)] shadow-xs transition-colors after:absolute after:-inset-0.5 after:content-[''] hover:bg-[var(--surface-muted)] sm:size-11 sm:after:hidden ${
                   pathname.startsWith("/profile") && !pathname.startsWith("/profile/progress")
                     ? "border-[var(--leaf)] text-[var(--leaf)]"
                     : "border-[var(--border-control)] text-[var(--ink-muted)]"
@@ -269,23 +312,30 @@ export default function AppShell({
               >
                 {profileImage ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img alt="" className="size-full object-cover" src={profileImage} />
+                  <img alt="" className="size-full rounded-full object-cover" src={profileImage} />
                 ) : (
-                  <IconProfile className="size-4.5 sm:size-5" />
+                  <IconProfile className="size-4.5 shrink-0 sm:size-5" />
                 )}
               </Link>
             </div>
           </header>
-          <div className="px-4 pt-6 sm:px-8 md:px-10 md:pt-8">{children}</div>
-        </main>
+          <main
+            id="main-content"
+            ref={mainScrollRef}
+            tabIndex={-1}
+            className="app-shell-main min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain outline-none md:overflow-visible"
+          >
+            <div className="px-4 pt-5 pb-8 sm:px-8 sm:pt-6 md:px-10 md:pt-8 md:pb-12">{children}</div>
+          </main>
+        </div>
       </div>
 
-      {/* Fixed Mobile Bottom Navigation Bar */}
+      {/* Stationary Mobile Bottom Navigation Bar */}
       <nav
-        className="app-shell-mobile-nav border-t border-[var(--line)]/80 bg-[var(--surface)]/72 px-2 py-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] backdrop-blur-xl backdrop-saturate-150 md:hidden"
+        className="app-shell-mobile-nav z-40 shrink-0 border-t border-[var(--line)] bg-[var(--surface)]/95 pt-1.5 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] backdrop-blur-md md:hidden"
         aria-label="Mobile navigation"
       >
-        <div className="mx-auto flex max-w-md items-center justify-around">
+        <div className="mx-auto grid max-w-md grid-cols-5 items-center gap-0.5">
           {mobileNavigation.map((item) => {
             const Icon = item.icon;
             const isActive = isNavItemActive(pathname, item.href);
@@ -296,12 +346,19 @@ export default function AppShell({
                   key={item.href}
                   href={item.href}
                   aria-current={isActive ? "page" : undefined}
-                  className="active-press relative -top-3 flex min-h-11 min-w-11 flex-col items-center justify-center px-2"
+                  onClick={(event) => handleMobileNavClick(event, isActive)}
+                  className="active-press flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[var(--leaf)]"
                 >
-                  <div className="grid size-11 place-items-center rounded-full bg-[var(--leaf)] text-[var(--on-leaf)] shadow-lg ring-4 ring-[var(--surface)]">
-                    <Icon className="size-5 stroke-[2.2]" />
-                  </div>
-                  <span className="mt-0.5 max-w-[68px] truncate text-center text-[10px] font-extrabold text-[var(--leaf)]">
+                  <span
+                    className={`grid h-8 w-11 shrink-0 place-items-center rounded-full shadow-xs transition-colors ${
+                      isActive
+                        ? "bg-[var(--leaf-deep)] text-[var(--on-leaf)] ring-2 ring-[var(--leaf-light)]"
+                        : "bg-[var(--leaf)] text-[var(--on-leaf)]"
+                    }`}
+                  >
+                    <Icon className="size-5 shrink-0 stroke-[2.1]" />
+                  </span>
+                  <span className="max-w-full truncate text-center text-[10px] font-bold leading-tight text-[var(--leaf)]">
                     {item.label}
                   </span>
                 </Link>
@@ -314,20 +371,21 @@ export default function AppShell({
                 href={item.href}
                 aria-label={item.ariaLabel}
                 aria-current={isActive ? "page" : undefined}
-                className={`active-press flex min-h-[44px] flex-1 flex-col items-center justify-center rounded-xl px-1 py-1 transition-colors ${
+                onClick={(event) => handleMobileNavClick(event, isActive)}
+                className={`active-press flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition-colors ${
                   isActive
-                    ? "font-semibold text-[var(--leaf)]"
+                    ? "font-semibold text-[var(--leaf-ink)]"
                     : "text-[var(--ink-muted)] hover:text-[var(--foreground)]"
                 }`}
               >
-                <div
-                  className={`relative flex items-center justify-center rounded-full px-2.5 py-1 ${
+                <span
+                  className={`grid h-8 w-11 shrink-0 place-items-center rounded-full transition-colors ${
                     isActive ? "bg-[var(--leaf-light)] text-[var(--leaf-ink)]" : ""
                   }`}
                 >
-                  <Icon className={`size-4.5 ${isActive ? "text-[var(--leaf-ink)]" : "text-[var(--ink-muted)]"}`} />
-                </div>
-                <span className="mt-0.5 max-w-[68px] truncate text-center text-[10px] leading-tight">
+                  <Icon className={`size-5 shrink-0 ${isActive ? "text-[var(--leaf-ink)]" : "text-[var(--ink-muted)]"}`} />
+                </span>
+                <span className="max-w-full truncate text-center text-[10px] leading-tight">
                   {item.label}
                 </span>
               </Link>
