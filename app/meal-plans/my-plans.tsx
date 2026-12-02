@@ -83,6 +83,25 @@ export default function MyPlans({
     }
   }, []);
 
+  const refreshMealsSilently = useCallback(async () => {
+    try {
+      const response = await fetch("/api/meal-plans", { cache: "no-store" });
+      const payload = await response.json();
+      if (!response.ok) return;
+
+      const savedMeals = payload.plans ?? [];
+      setMeals(savedMeals);
+      const images: Record<number, string> = {};
+      for (const savedMeal of savedMeals) {
+        try {
+          const coverImage = localStorage.getItem(`bitewise_plan_cover_${savedMeal.id}`);
+          if (coverImage) images[savedMeal.id] = coverImage;
+        } catch {}
+      }
+      setCoverImages(images);
+    } catch {}
+  }, []);
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void loadMeals();
@@ -126,6 +145,7 @@ export default function MyPlans({
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error?.message ?? "Unable to log this meal plan.");
         setStatus(`Logged ${meal.name} to your journal. It remains in My Plans.`);
+        await refreshMealsSilently();
         return;
       }
 
@@ -156,6 +176,7 @@ export default function MyPlans({
       const logPayload = await logResponse.json();
       if (!logResponse.ok) throw new Error(logPayload.error?.message ?? "Unable to log this recipe.");
       setStatus(`Logged ${recipe.title} as ${mealType} to your journal. It remains in My Plans.`);
+      await refreshMealsSilently();
     } catch (logError) {
       setError(logError instanceof Error ? logError.message : "Unable to log this recipe.");
     } finally {
