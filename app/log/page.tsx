@@ -83,7 +83,7 @@ function LogContent() {
         aria-labelledby="log-tab-photo"
         className={activeTab === "photo" ? "rounded-[2rem] border border-[var(--line)] bg-[var(--surface)] p-4 shadow-xs sm:p-7" : "hidden"}
       >
-        <PhotoFoodForm initialMealType={mealParam} />
+        <PhotoFoodForm initialMealType={mealParam} isActive={activeTab === "photo"} />
       </div>
 
       <div
