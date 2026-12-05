@@ -24,6 +24,22 @@ const caloriesPerGram: Record<string, number> = {
   salad: 0.4,
   milk: 0.6,
   oats: 3.89,
+  "fried rice": 1.68,
+  "garlic rice": 1.65,
+  sinangag: 1.65,
+  pandesal: 2.9,
+  "chicken adobo": 2.1,
+  "pork adobo": 2.6,
+  tofu: 0.76,
+  tilapia: 1.28,
+  bangus: 1.8,
+  avocado: 1.6,
+  cheese: 4.02,
+  yogurt: 0.59,
+  butter: 7.17,
+  "olive oil": 8.84,
+  "black coffee": 0.02,
+  water: 0,
 };
 
 export function getFoodEstimateCaloriesPerGram(foodName: string): number | null {

@@ -2,36 +2,26 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { computeNutrients } from "@/lib/food";
+import { computeNutrients, getWeightWarning } from "@/lib/food";
 import { getBrowserDate, getBrowserTimezone } from "@/lib/date";
 import { defaultMealTypeByHour, MEAL_SLOTS, normalizeMealSlot, type MealSlot } from "@/lib/meal-slot";
 import { acquireCameraStream, classifyCameraError, stopMediaStream } from "@/lib/camera";
-import type { AiPhotoEstimate } from "@/lib/types";
+import {
+  adjustPhotoItemWeight,
+  buildPhotoFoodLogEntries,
+  computePhotoMealSummary,
+  createManualPhotoItem,
+  getPhotoItemsValidationError,
+  isPhotoItemWeightValid,
+  resetPhotoItemWeight,
+  toEditablePhotoItems,
+  updateManualPhotoItemCalories,
+  updatePhotoItemFoodName,
+  updatePhotoItemWeight,
+  type EditablePhotoItem,
+} from "@/lib/photo-food";
 import { IconCamera, IconChevronRight, IconUpload, IconX } from "@/components/icons";
 import LiveCameraModal from "./live-camera-modal";
-
-type EditablePhotoItem = AiPhotoEstimate & {
-  id: string;
-  caloriesText: string;
-};
-
-function createItemId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-}
-
-function toEditableItems(items: AiPhotoEstimate[]): EditablePhotoItem[] {
-  return items.map((item) => {
-    const kcal = Math.round(computeNutrients(item.estimatedWeightG, item.nutrientRate).calories);
-    return {
-      ...item,
-      id: createItemId(),
-      caloriesText: String(kcal),
-    };
-  });
-}
 
 export default function PhotoFoodForm({
   initialMealType,
@@ -102,14 +92,8 @@ export default function PhotoFoodForm({
     };
   }, [previewUrl]);
 
-  const totalMealCalories = useMemo(
-    () =>
-      items.reduce(
-        (sum, item) => sum + computeNutrients(item.estimatedWeightG, item.nutrientRate).calories,
-        0,
-      ),
-    [items],
-  );
+  const mealSummary = useMemo(() => computePhotoMealSummary(items), [items]);
+  const validationError = useMemo(() => getPhotoItemsValidationError(items), [items]);
 
   function openFilePicker(target: "camera" | "gallery") {
     setError(null);
@@ -185,7 +169,7 @@ export default function PhotoFoodForm({
         setError("No food items were found in this photo. Try another image or enter the meal manually.");
         return;
       }
-      setItems(toEditableItems(payload.items));
+      setItems(toEditablePhotoItems(payload.items));
       setProvider(payload.providerUsed);
     } catch {
       setError("Unable to complete photo analysis. Check your connection and try again.");
@@ -202,54 +186,30 @@ export default function PhotoFoodForm({
     }
   }
 
-  function updateFoodName(id: string, foodName: string) {
-    setItems((current) => current.map((item) => (item.id === id ? { ...item, foodName } : item)));
+  function handleFoodNameChange(id: string, foodName: string) {
+    setItems((current) => current.map((item) => (item.id === id ? updatePhotoItemFoodName(item, foodName) : item)));
   }
 
-  function updateCalories(id: string, rawText: string) {
-    setItems((current) =>
-      current.map((item) => {
-        if (item.id !== id) return item;
-        const parsed = rawText.trim() === "" ? 0 : Number(rawText);
-        const safeTotal = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
-        const previousTotal = computeNutrients(item.estimatedWeightG, item.nutrientRate).calories;
-        const scale = previousTotal > 0 ? safeTotal / previousTotal : null;
+  function handleWeightChange(id: string, rawWeightText: string) {
+    setItems((current) => current.map((item) => (item.id === id ? updatePhotoItemWeight(item, rawWeightText) : item)));
+  }
 
-        return {
-          ...item,
-          caloriesText: rawText,
-          nutrientRate: {
-            ...item.nutrientRate,
-            caloriesPerG: safeTotal / item.estimatedWeightG,
-            proteinPerG: scale !== null ? item.nutrientRate.proteinPerG * scale : item.nutrientRate.proteinPerG,
-            carbsPerG: scale !== null ? item.nutrientRate.carbsPerG * scale : item.nutrientRate.carbsPerG,
-            fatPerG: scale !== null ? item.nutrientRate.fatPerG * scale : item.nutrientRate.fatPerG,
-          },
-        };
-      }),
+  function handleWeightStep(id: string, deltaG: number) {
+    setItems((current) => current.map((item) => (item.id === id ? adjustPhotoItemWeight(item, deltaG) : item)));
+  }
+
+  function handleWeightReset(id: string) {
+    setItems((current) => current.map((item) => (item.id === id ? resetPhotoItemWeight(item) : item)));
+  }
+
+  function handleManualCaloriesChange(id: string, rawCaloriesText: string) {
+    setItems((current) =>
+      current.map((item) => (item.id === id ? updateManualPhotoItemCalories(item, rawCaloriesText) : item)),
     );
   }
 
   function addIngredient() {
-    setItems((current) => [
-      ...current,
-      {
-        id: createItemId(),
-        foodName: "",
-        estimatedWeightG: 100,
-        caloriesText: "0",
-        nutrientRate: {
-          caloriesPerG: 0,
-          proteinPerG: 0,
-          carbsPerG: 0,
-          fatPerG: 0,
-          fiberPerG: 0,
-          sodiumPerG: 0,
-          sugarPerG: 0,
-        },
-        confidence: "low",
-      },
-    ]);
+    setItems((current) => [...current, createManualPhotoItem()]);
   }
 
   function removeIngredient(id: string) {
@@ -257,10 +217,12 @@ export default function PhotoFoodForm({
   }
 
   async function saveItems(targetItems: EditablePhotoItem[]) {
-    if (targetItems.some((item) => !item.foodName.trim())) {
-      setError("Add a food name before saving.");
+    const itemError = getPhotoItemsValidationError(targetItems);
+    if (itemError) {
+      setError(itemError);
       return;
     }
+    const savedSummary = computePhotoMealSummary(targetItems);
     setError(null);
     setStatus(null);
     setIsSaving(true);
@@ -270,17 +232,12 @@ export default function PhotoFoodForm({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
-          targetItems.map((item) => ({
+          buildPhotoFoodLogEntries(targetItems, {
             logDate,
             timezone: getBrowserTimezone(),
             mealType,
-            foodName: item.foodName,
-            weightG: item.estimatedWeightG,
-            nutrientRate: item.nutrientRate,
-            source: "ai_photo",
-            dataSource: provider,
-            aiConfidence: item.confidence,
-          })),
+            provider,
+          }),
         ),
       });
       const payload = await response.json();
@@ -297,7 +254,9 @@ export default function PhotoFoodForm({
       setItems([]);
       setPreviewUrl(null);
       setLastFile(null);
-      setStatus(`Saved ${targetItems.length} food items (${Math.round(totalMealCalories)} kcal) to today's journal.`);
+      setStatus(
+        `Saved ${targetItems.length} food ${targetItems.length === 1 ? "item" : "items"} (${Math.round(savedSummary.totalWeightG).toLocaleString()}g · ${Math.round(savedSummary.totalCalories).toLocaleString()} kcal) to today's journal.`,
+      );
     } catch {
       setError("Unable to save these food logs. Check your connection and try again.");
     } finally {
@@ -440,15 +399,19 @@ export default function PhotoFoodForm({
       )}
 
       {items.length > 0 && (
-        <div className="space-y-4 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-xs">
+        <div className="space-y-4 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-3.5 shadow-xs sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--line)] pb-3">
             <div>
               <h2 className="text-base font-bold text-[var(--foreground)]">Review Food Estimates</h2>
-              <p className="text-xs text-[var(--ink-muted)]">Edit any ingredient name, adjust calories, or add items the AI missed.</p>
+              <p className="text-xs text-[var(--ink-muted)]">
+                Adjust portion weight in grams, edit any food name, or add items the AI missed. Calories and macros recalculate live.
+              </p>
             </div>
-            <span className="rounded-full bg-[var(--leaf-light)] px-3 py-1 text-xs font-bold uppercase text-[var(--leaf-ink)]">
-              AI Vision · {provider}
-            </span>
+            {provider && (
+              <span className="rounded-full bg-[var(--leaf-light)] px-3 py-1 text-xs font-bold uppercase text-[var(--leaf-ink)]">
+                AI Vision · {provider}
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-end justify-between gap-3">
@@ -482,71 +445,213 @@ export default function PhotoFoodForm({
           </div>
 
           <div className="space-y-3">
-            {items.map((item, index) => (
-              <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-muted)] p-4" key={item.id}>
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-                    Item {index + 1} · ~{Math.round(item.estimatedWeightG)}g
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => removeIngredient(item.id)}
-                    disabled={isSaving}
-                    aria-label={`Remove ${item.foodName || `item ${index + 1}`}`}
-                    className="active-press inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[var(--coral)] hover:bg-[var(--coral-soft)] disabled:opacity-50"
-                  >
-                    <IconX className="size-4" />
-                  </button>
-                </div>
+            {items.map((item, index) => {
+              const totals = computeNutrients(item.estimatedWeightG, item.nutrientRate);
+              const weightValid = isPhotoItemWeightValid(item);
+              const weightWarning = weightValid ? getWeightWarning(item.estimatedWeightG) : null;
+              const itemLabel = item.foodName.trim() || `item ${index + 1}`;
+              const hasMacros = totals.proteinG > 0 || totals.carbsG > 0 || totals.fatG > 0;
+              const isWeightAdjusted =
+                item.initialWeightG !== null && (!weightValid || item.estimatedWeightG !== item.initialWeightG);
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-xs font-semibold text-[var(--ink-muted)]" htmlFor={`photo-name-${item.id}`}>
-                      Ingredient
-                    </label>
-                    <input
-                      id={`photo-name-${item.id}`}
-                      className="mt-1 h-11 w-full rounded-lg border border-[var(--border-control)] bg-[var(--surface)] px-3 text-sm font-bold text-[var(--foreground)] outline-none focus:border-[var(--leaf)]"
-                      maxLength={200}
-                      placeholder="e.g. grilled chicken, olive oil"
-                      value={item.foodName}
-                      onChange={(event) => updateFoodName(item.id, event.target.value)}
-                    />
+              return (
+                <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-muted)] p-3.5 sm:p-4" key={item.id}>
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="tabular-nums text-sm font-extrabold text-[var(--leaf)]">
+                        {Math.round(totals.calories).toLocaleString()} kcal
+                      </span>
+                      <span className="tabular-nums text-xs font-semibold text-[var(--ink-muted)]">
+                        · {item.nutrientRate.caloriesPerG.toFixed(2)} cal/g
+                      </span>
+                      <span className="rounded-md bg-[var(--surface)] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[var(--ink-muted)]">
+                        {item.isManual ? "Manual item" : `Confidence: ${item.confidence}`}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => removeIngredient(item.id)}
+                      disabled={isSaving}
+                      aria-label={`Remove ${itemLabel}`}
+                      className="active-press inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[var(--coral)] hover:bg-[var(--coral-soft)] disabled:opacity-50"
+                    >
+                      <IconX className="size-4" />
+                    </button>
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[var(--ink-muted)]" htmlFor={`photo-kcal-${item.id}`}>
-                      Calories (kcal)
-                    </label>
-                    <input
-                      id={`photo-kcal-${item.id}`}
-                      className="tabular-nums mt-1 h-11 w-full rounded-lg border border-[var(--border-control)] bg-[var(--surface)] px-3 text-sm font-bold text-[var(--foreground)] outline-none focus:border-[var(--leaf)]"
-                      min="0"
-                      step="1"
-                      type="number"
-                      inputMode="numeric"
-                      value={item.caloriesText}
-                      onChange={(event) => updateCalories(item.id, event.target.value)}
-                    />
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-[var(--ink-muted)]" htmlFor={`photo-name-${item.id}`}>
+                        Ingredient
+                      </label>
+                      <input
+                        id={`photo-name-${item.id}`}
+                        className="mt-1 h-11 w-full rounded-xl border border-[var(--border-control)] bg-[var(--surface)] px-3 text-sm font-bold text-[var(--foreground)] outline-none focus:border-[var(--leaf)]"
+                        disabled={isSaving}
+                        maxLength={200}
+                        placeholder="e.g. grilled chicken, steamed rice"
+                        value={item.foodName}
+                        onChange={(event) => handleFoodNameChange(item.id, event.target.value)}
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="block text-xs font-semibold text-[var(--ink-muted)]" htmlFor={`photo-weight-${item.id}`}>
+                          Portion Weight (g)
+                        </label>
+                        {isWeightAdjusted && item.initialWeightG !== null && (
+                          <button
+                            type="button"
+                            onClick={() => handleWeightReset(item.id)}
+                            disabled={isSaving}
+                            className="tabular-nums text-[11px] font-bold text-[var(--leaf)] underline underline-offset-2 hover:opacity-80 disabled:opacity-50"
+                          >
+                            AI est: {item.initialWeightG}g · Reset
+                          </button>
+                        )}
+                      </div>
+                      <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <input
+                          id={`photo-weight-${item.id}`}
+                          className="tabular-nums h-11 w-full rounded-xl border border-[var(--border-control)] bg-[var(--surface)] px-3 text-sm font-bold text-[var(--foreground)] outline-none focus:border-[var(--leaf)] sm:min-w-[88px] sm:flex-1"
+                          disabled={isSaving}
+                          enterKeyHint="done"
+                          inputMode="numeric"
+                          max="100000"
+                          min="1"
+                          step="1"
+                          type="number"
+                          value={item.weightText}
+                          onChange={(event) => handleWeightChange(item.id, event.target.value)}
+                        />
+                        <div className="grid grid-cols-4 gap-1.5 sm:flex sm:shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleWeightStep(item.id, -50)}
+                            disabled={isSaving}
+                            aria-label={`Decrease ${itemLabel} weight by 50 grams`}
+                            className="tabular-nums active-press grid min-h-11 min-w-10 place-items-center rounded-xl border border-[var(--border-control)] bg-[var(--surface)] px-2 text-xs font-bold text-[var(--foreground)] hover:border-[var(--leaf)] disabled:opacity-50"
+                          >
+                            -50
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleWeightStep(item.id, -10)}
+                            disabled={isSaving}
+                            aria-label={`Decrease ${itemLabel} weight by 10 grams`}
+                            className="tabular-nums active-press grid min-h-11 min-w-10 place-items-center rounded-xl border border-[var(--border-control)] bg-[var(--surface)] px-2 text-xs font-bold text-[var(--foreground)] hover:border-[var(--leaf)] disabled:opacity-50"
+                          >
+                            -10
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleWeightStep(item.id, 10)}
+                            disabled={isSaving}
+                            aria-label={`Increase ${itemLabel} weight by 10 grams`}
+                            className="tabular-nums active-press grid min-h-11 min-w-10 place-items-center rounded-xl border border-[var(--border-control)] bg-[var(--surface)] px-2 text-xs font-bold text-[var(--foreground)] hover:border-[var(--leaf)] disabled:opacity-50"
+                          >
+                            +10
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleWeightStep(item.id, 50)}
+                            disabled={isSaving}
+                            aria-label={`Increase ${itemLabel} weight by 50 grams`}
+                            className="tabular-nums active-press grid min-h-11 min-w-10 place-items-center rounded-xl border border-[var(--border-control)] bg-[var(--surface)] px-2 text-xs font-bold text-[var(--foreground)] hover:border-[var(--leaf)] disabled:opacity-50"
+                          >
+                            +50
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {item.isManual && (
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-semibold text-[var(--ink-muted)]" htmlFor={`photo-kcal-${item.id}`}>
+                          Calories at this weight (kcal)
+                        </label>
+                        <input
+                          id={`photo-kcal-${item.id}`}
+                          className="tabular-nums mt-1 h-11 w-full rounded-xl border border-[var(--border-control)] bg-[var(--surface)] px-3 text-sm font-bold text-[var(--foreground)] outline-none focus:border-[var(--leaf)] sm:max-w-[240px]"
+                          disabled={isSaving}
+                          inputMode="numeric"
+                          min="0"
+                          step="1"
+                          type="number"
+                          value={item.caloriesText}
+                          onChange={(event) => handleManualCaloriesChange(item.id, event.target.value)}
+                        />
+                        {item.exceedsCalorieDensity ? (
+                          <p className="mt-1.5 text-xs font-semibold text-[var(--coral)]" role="alert">
+                            Calories exceed physical food density (max 10 kcal/g). Increase portion weight or lower calories.
+                          </p>
+                        ) : item.foodName.trim() !== "" && item.nutrientRate.caloriesPerG === 0 && !item.hasCustomCalories ? (
+                          <p className="mt-1 text-[11px] font-medium text-[var(--warning)]">
+                            Enter calories for this custom item (leave 0 for water or unsweetened drinks).
+                          </p>
+                        ) : (
+                          <p className="mt-1 text-[11px] text-[var(--ink-muted)]">
+                            Sets the per-gram rate ({item.nutrientRate.caloriesPerG.toFixed(2)} cal/g) so future weight adjustments recalculate automatically.
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
+
+                  {!weightValid && (
+                    <p className="mt-2 text-xs font-semibold text-[var(--coral)]">
+                      Enter a weight between 1g and 100,000g.
+                    </p>
+                  )}
+
+                  {weightWarning && (
+                    <p className="mt-2 text-xs font-semibold text-[var(--warning)]">
+                      {weightWarning}
+                    </p>
+                  )}
+
+                  {hasMacros && (
+                    <div className="tabular-nums mt-3 flex flex-wrap gap-2 text-[11px] text-[var(--ink-muted)]">
+                      <span className="rounded-lg bg-[var(--surface)] px-2.5 py-1 font-semibold">
+                        Protein {Math.round(totals.proteinG)}g
+                      </span>
+                      <span className="rounded-lg bg-[var(--surface)] px-2.5 py-1 font-semibold">
+                        Carbs {Math.round(totals.carbsG)}g
+                      </span>
+                      <span className="rounded-lg bg-[var(--surface)] px-2.5 py-1 font-semibold">
+                        Fat {Math.round(totals.fatG)}g
+                      </span>
+                    </div>
+                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
-          <div className="flex items-center justify-between rounded-xl bg-[var(--surface-muted)] px-4 py-3 text-sm">
-            <span className="font-semibold text-[var(--ink-muted)]">Estimated meal total ({items.length} items)</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--surface-muted)] px-4 py-3 text-sm">
+            <div>
+              <span className="font-semibold text-[var(--ink-muted)]">
+                Estimated meal total ({items.length} {items.length === 1 ? "item" : "items"})
+              </span>
+              {(mealSummary.totalProteinG > 0 || mealSummary.totalCarbsG > 0 || mealSummary.totalFatG > 0) && (
+                <p className="tabular-nums mt-0.5 text-xs text-[var(--ink-muted)]">
+                  Protein {Math.round(mealSummary.totalProteinG)}g · Carbs {Math.round(mealSummary.totalCarbsG)}g · Fat {Math.round(mealSummary.totalFatG)}g
+                </p>
+              )}
+            </div>
             <strong className="tabular-nums text-base font-extrabold text-[var(--foreground)]">
-              {Math.round(totalMealCalories).toLocaleString()} kcal
+              {Math.round(mealSummary.totalWeightG).toLocaleString()}g · {Math.round(mealSummary.totalCalories).toLocaleString()} kcal
             </strong>
           </div>
 
           <button
             type="button"
             onClick={() => void saveItems(items)}
-            disabled={isSaving || items.some((item) => !item.foodName.trim())}
+            disabled={isSaving || Boolean(validationError)}
             className="active-press h-12 w-full rounded-xl bg-[var(--leaf)] text-sm font-bold text-[var(--on-leaf)] shadow-xs hover:bg-[var(--leaf-deep)] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isSaving ? "Saving..." : `Save all ${items.length} food items to journal`}
+            {isSaving ? "Saving..." : `Save all ${items.length} food ${items.length === 1 ? "item" : "items"} to journal`}
           </button>
         </div>
       )}
